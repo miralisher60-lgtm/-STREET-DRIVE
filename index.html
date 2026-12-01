@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Street Drive</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#101820;color:#fff;font-family:Arial,sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:12px}
+.game{width:min(100%,900px);text-align:center}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+h1{margin:4px 0;color:#7cf7c5;letter-spacing:2px}.settings{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select,input,button{border:0;border-radius:10px;padding:10px 12px;font-size:15px}
+select{background:#263746;color:white}input[type=color]{width:48px;height:40px;padding:3px;background:#263746}
+.stage{position:relative;width:100%;overflow:hidden;border:3px solid #334a5d;border-radius:16px;background:#263746}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+.overlay{position:absolute;inset:0;background:#07111dcc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px}
+.overlay h2{font-size:clamp(28px,6vw,48px);margin:0 0 10px;color:#7cf7c5}
+.overlay p{max-width:440px;line-height:1.5;color:#e3edf4}
+button{background:#19c78a;color:#062319;font-weight:bold;cursor:pointer;padding:13px 28px}
+button:hover{filter:brightness(1.1)}.hidden{display:none!important}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;font-weight:bold;text-shadow:0 2px 4px #000}
+.controls{display:flex;justify-content:center;gap:24px;margin:12px auto 0}
+.controls button{width:90px;height:58px;font-size:25px;background:#263746;color:white;border:2px solid #49657a;touch-action:none}
+.help{color:#aabac7;font-size:13px;margin-top:8px}
+.controls{display:flex}
+</style>
+</head>
+<body>
+<div class="game">
+ <div class="top">
+  <h1>🚗 STREET DRIVE</h1>
+  <div class="settings">
+   <label id="colorLabel" for="carColor">Rang:</label><input id="carColor" type="color" value="#17d9a0">
+   <select id="language" aria-label="Language">
+    <option value="uz">O‘zbekcha</option><option value="ru">Русский</option><option value="en">English</option>
+   </select>
+  </div>
+ </div>
+ <div class="stage">
+  <canvas id="gameCanvas" width="800" height="520"></canvas>
+  <div class="hud"><span id="score">0 m</span><span id="speed">SPEED: 0</span></div>
+  <div class="overlay" id="menu">
+   <h2 id="menuTitle">STREET DRIVE</h2>
+   <p id="menuText">Mashinaning rangini tanlang va yo‘lda boshqa mashinalarga urilmasdan haydang!</p>
+   <button id="play">PLAY</button>
+  </div>
+  <div class="overlay hidden" id="gameOver">
+   <h2 id="overTitle">GAME OVER</h2><p id="overText">O‘yin tugadi!</p>
+   <button id="again">QAYTA O‘YNASH</button>
+  </div>
+ </div>
+ <div class="controls">
+  <button id="left" aria-label="Left">◀</button><button id="right" aria-label="Right">▶</button>
+ </div>
+ <div class="help" id="help">Kompyuter: ← → yoki A / D tugmalari. Telefon: pastdagi tugmalar.</div>
+</div>
+<script>
+const canvas=document.getElementById('gameCanvas'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const translations={
+ uz:{color:'Rang:',start:'Mashinaning rangini tanlang va yo‘lda boshqa mashinalarga urilmasdan haydang!',play:'PLAY',again:'QAYTA O‘YNASH',over:'GAME OVER',overText:'Boshqa mashinaga urildingiz!',help:'Kompyuter: ← → yoki A / D tugmalari. Telefon: pastdagi tugmalar.',meters:'metr',speed:'TEZLIK'},
+ ru:{color:'Цвет:',start:'Выберите цвет машины и ездите по дороге, не врезаясь в другие автомобили!',play:'ИГРАТЬ',again:'ИГРАТЬ СНОВА',over:'GAME OVER',overText:'Вы столкнулись с другой машиной!',help:'Компьютер: ← → или A / D. Телефон: кнопки внизу.',meters:'м',speed:'СКОРОСТЬ'},
+ en:{color:'Color:',start:'Choose your car color and drive without crashing into other cars!',play:'PLAY',again:'PLAY AGAIN',over:'GAME OVER',overText:'You crashed into another car!',help:'Computer: ← → or A / D keys. Phone: use the buttons below.',meters:'m',speed:'SPEED'}
+};
+let lang='uz',running=false,score=0,frame=0,roadOffset=0,damage=0,traffic=[],keys={left:false,right:false};
+let player={x:380,y:390,w:48,h:86,color:'#17d9a0'};
+const road={x:190,w:420};
+function setLanguage(){
+ lang=$('language').value;const t=translations[lang];
+ $('colorLabel').textContent=t.color;$('menuText').textContent=t.start;$('play').textContent=t.play;
+ $('again').textContent=t.again;$('overTitle').textContent=t.over;$('overText').textContent=t.overText;
+ $('help').textContent=t.help;updateHud();
+}
+$('language').addEventListener('change',setLanguage);
+$('carColor').addEventListener('input',e=>player.color=e.target.value);
+function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawCar(car,isPlayer=false){
+ ctx.save();ctx.translate(car.x,car.y);
+ // wheels
+ roundedRect(-4,12,8,22,3,'#111');roundedRect(car.w-4,12,8,22,3,'#111');
+ roundedRect(-4,car.h-34,8,22,3,'#111');roundedRect(car.w-4,car.h-34,8,22,3,'#111');
+ // body
+ roundedRect(0,0,car.w,car.h,11,car.color);
+ roundedRect(7,12,car.w-14,27,7,isPlayer?'#bceeff':'#b8d4e5');
+ roundedRect(7,47,car.w-14,23,6,isPlayer?'#173c4b':'#263b4a');
+ roundedRect(5,3,10,6,2,'#fff4bb');roundedRect(car.w-15,3,10,6,2,'#fff4bb');
+ roundedRect(5,car.h-9,9,5,2,'#ff3d45');roundedRect(car.w-14,car.h-9,9,5,2,'#ff3d45');
+ if(isPlayer&&damage>0){
+   ctx.strokeStyle='#ffcf6b';ctx.lineWidth=2;
+   ctx.beginPath();ctx.moveTo(5,25);ctx.lineTo(13,34);ctx.lineTo(7,42+damage*2);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(car.w-5,55);ctx.lineTo(car.w-14,61);ctx.stroke();
+ }
+ ctx.restore();
+}
+function drawRoad(){
+ ctx.fillStyle='#287044';ctx.fillRect(0,0,800,520);
+ ctx.fillStyle='#343a40';ctx.fillRect(road.x,0,road.w,520);
+ ctx.fillStyle='#e7e7e7';ctx.fillRect(road.x+8,0,5,520);ctx.fillRect(road.x+road.w-13,0,5,520);
+ ctx.fillStyle='#f4f0d8';
+ for(let y=-50;y<570;y+=100){let yy=(y+roadOffset)%600;ctx.fillRect(road.x+road.w/3-3,yy,6,48);ctx.fillRect(road.x+2*road.w/3-3,yy,6,48)}
+ // roadside dashed details
+ for(let y=-30;y<550;y+=70){let yy=(y+roadOffset*0.7)%580;ctx.fillStyle='#b4d6a5';ctx.fillRect(140,yy,22,5);ctx.fillRect(638,yy,22,5)}
+}
+function spawnTraffic(){
+ const laneCenters=[road.x+road.w/6,road.x+road.w/2,road.x+road.w*5/6];
+ const lane=Math.floor(Math.random()*3),colors=['#e84a5f','#f4b942','#4d9de0','#a78bfa','#eeeeee'];
+ traffic.push({x:laneCenters[lane]-22,y:-100,w:44,h:78,color:colors[Math.floor(Math.random()*colors.length)],speed:2+Math.random()*1.8});
+}
+function updateHud(){
+ $('score').textContent=Math.floor(score)+' '+translations[lang].meters;
+ $('speed').textContent=translations[lang].speed+': '+(running?Math.floor(5+score/90):0);
+}
+function reset(){
+ score=0;frame=0;roadOffset=0;damage=0;traffic=[];player.x=road.x+road.w/2-player.w/2;
+}
+function start(){reset();$('menu').classList.add('hidden');$('gameOver').classList.add('hidden');running=true;requestAnimationFrame(loop)}
+function endGame(){running=false;$('gameOver').classList.remove('hidden');$('overText').textContent=translations[lang].overText}
+$('play').onclick=start;$('again').onclick=start;
+function collide(a,b){return a.x+7<b.x+b.w-6&&a.x+a.w-7>b.x+6&&a.y+9<b.y+b.h-7&&a.y+a.h-8>b.y+7}
+function loop(){
+ if(!running)return;
+ frame++;score+=0.12;roadOffset=(roadOffset+5.5)%100;
+ if(frame%75===0)spawnTraffic();
+ if(keys.left)player.x-=5.2;if(keys.right)player.x+=5.2;
+ const min=road.x+18,max=road.x+road.w-player.w-18;
+ if(player.x<min){player.x=min;damage=Math.min(3,damage+0.035)}
+ if(player.x>max){player.x=max;damage=Math.min(3,damage+0.035)}
+ traffic.forEach(car=>car.y+=car.speed+2.7+Math.min(3,score/500));
+ traffic=traffic.filter(car=>car.y<570);
+ for(const car of traffic){if(collide(player,car)){endGame();draw();return}}
+ updateHud();draw();requestAnimationFrame(loop);
+}
+function draw(){drawRoad();traffic.forEach(car=>drawCar(car));drawCar(player,true)}
+function setKey(which,val){keys[which]=val}
+window.addEventListener('keydown',e=>{
+ if(['ArrowLeft','ArrowRight','a','d','A','D'].includes(e.key))e.preventDefault();
+ if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')setKey('left',true);
+ if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')setKey('right',true);
+ if(e.key==='Enter'&&!running&&!$('gameOver').classList.contains('hidden'))start();
+});
+window.addEventListener('keyup',e=>{
+ if(e.key==='ArrowLeft'||e.key.toLowerCase()==='a')setKey('left',false);
+ if(e.key==='ArrowRight'||e.key.toLowerCase()==='d')setKey('right',false);
+});
+function bindHold(id,key){
+ const el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();setKey(key,true)});
+ ['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>setKey(key,false)));
+}
+bindHold('left','left');bindHold('right','right');
+reset();setLanguage();draw();
+</script>
+</body>
+</html>
